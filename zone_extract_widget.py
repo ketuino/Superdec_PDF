@@ -1,0 +1,197 @@
+# fichier : zone_extract_widget.py
+from PyQt5 import QtWidgets, QtCore
+import re
+from zone_extract_gui import ZoneSelectorDialog, extract_text_from_zone
+
+
+class ZoneExtractWidget(QtWidgets.QWidget):
+    zones_changed = QtCore.pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.layout = QtWidgets.QVBoxLayout(self)
+        self.zones = []
+        self.add_zone()
+
+    # --- helpers ---
+
+    def _style_ocr_button(self, btn: QtWidgets.QToolButton):
+        """Met à jour l'icône/tooltip selon l'état du toggle OCR."""
+        if btn.isChecked():
+            btn.setText("🟧 OCR ON")
+            btn.setToolTip("OCR Tesseract activé pour cette zone")
+        else:
+            btn.setText("🟩 OCR OFF")
+            btn.setToolTip("Extraction texte PDF (sans OCR) pour cette zone")
+
+    # --- API UI ---
+
+    def add_zone(self):
+        container = QtWidgets.QWidget(self)
+        vbox = QtWidgets.QVBoxLayout(container)
+
+        row = QtWidgets.QHBoxLayout()
+
+        name_edit = QtWidgets.QLineEdit("NomZone", self)
+        # name_edit.setFixedWidth(120)
+        name_edit.textChanged.connect(self.zones_changed.emit)
+        row.addWidget(name_edit)
+
+        coord_edit = QtWidgets.QLineEdit("X1=0,Y1=0,X2=100,Y2=100", self)
+        coord_edit.setPlaceholderText("X1=..,Y1=..,X2=..,Y2=..")
+        # coord_edit.setFixedWidth(150)
+        coord_edit.textChanged.connect(self.zones_changed.emit)
+        row.addWidget(coord_edit)
+
+        pattern_edit = QtWidgets.QLineEdit("", self)
+        pattern_edit.setPlaceholderText("Regex (optionnel)")
+        # pattern_edit.setFixedWidth(150)
+        pattern_edit.textChanged.connect(self.zones_changed.emit)
+        row.addWidget(pattern_edit)
+
+        # 🟧/🟩 Toggle OCR par zone
+        ocr_btn = QtWidgets.QToolButton(self)
+        ocr_btn.setCheckable(True)
+        ocr_btn.setChecked(False)  # False = mode normal (🟧)
+        self._style_ocr_button(ocr_btn)
+        ocr_btn.toggled.connect(lambda _=None, b=ocr_btn: (self._style_ocr_button(b), self.zones_changed.emit()))
+        row.addWidget(ocr_btn)
+
+        # Langue OCR (ex: 'fra', 'eng', 'deu', 'spa', 'fra+eng', ...)
+        lang_edit = QtWidgets.QLineEdit("fra", self)
+        lang_edit.setPlaceholderText("lang OCR (ex: fra)")
+        lang_edit.setFixedWidth(45)
+        lang_edit.textChanged.connect(self.zones_changed.emit)
+        row.addWidget(lang_edit)
+
+        btn_add = QtWidgets.QToolButton(self)
+        btn_add.setText("➕")
+        btn_add.setToolTip("Ajouter une zone")
+        btn_add.clicked.connect(self.add_zone)
+        row.addWidget(btn_add)
+
+        btn_del = QtWidgets.QToolButton(self)
+        btn_del.setText("➖")
+        btn_del.setToolTip("Supprimer cette zone")
+        btn_del.setEnabled(len(self.zones) > 0)
+        btn_del.clicked.connect(lambda _, w=container: self.remove_zone(w))
+        row.addWidget(btn_del)
+
+        btn_pick = QtWidgets.QToolButton(self)
+        btn_pick.setText("🖌️")
+        btn_pick.setToolTip("Sélectionner la zone dans un PDF")
+        btn_pick.clicked.connect(lambda _, ce=coord_edit: self.pick_coords(ce))
+        row.addWidget(btn_pick)
+
+        btn_test = QtWidgets.QToolButton(self)
+        btn_test.setText("🧪")
+        btn_test.setToolTip("Tester cette zone sur un PDF")
+        row.addWidget(btn_test)
+
+        vbox.addLayout(row)
+
+        # Label résultat (sous la zone)
+        result_label = QtWidgets.QLabel("")
+        result_label.setStyleSheet("color: red; font-size: 10pt;")
+        result_label.setWordWrap(True)
+        vbox.addWidget(result_label)
+
+        # Connecter bouton test (respecte OCR + langue)
+        btn_test.clicked.connect(
+            lambda _, n=name_edit, c=coord_edit, p=pattern_edit, r=result_label, obtn=ocr_btn, lg=lang_edit:
+                self.test_zone_on_pdf(n.text(), c.text(), p.text(), r, obtn.isChecked(), lg.text().strip())
+        )
+
+        self.layout.addWidget(container)
+        # On stocke aussi le bouton OCR et la langue dans le tuple
+        # IMPORTANT : on ajoute lang_edit en dernier pour ne pas casser les indices existants ailleurs
+        self.zones.append((name_edit, coord_edit, pattern_edit, container, result_label, ocr_btn, lang_edit))
+        self.zones_changed.emit()
+
+    def remove_zone(self, widget):
+        for i, (_, _, _, cont, _, _, _) in enumerate(self.zones):
+            if cont == widget:
+                self.layout.removeWidget(cont)
+                cont.setParent(None)
+                self.zones.pop(i)
+                self.zones_changed.emit()
+                break
+
+    def get_zones(self):
+        """
+        Retourne une liste de dicts zones :
+        {"name","x1","y1","x2","y2","pattern"?(opt),"ocr":bool,"lang"?(opt)}
+        """
+        output = []
+        for name_edit, coord_edit, pattern_edit, _, _, ocr_btn, lang_edit in self.zones:
+            name = name_edit.text().strip()
+            if not name:
+                continue
+            zone = {"name": name}
+            coord_text = coord_edit.text().strip()
+            try:
+                coords = self._parse_coords(coord_text)
+                zone.update(coords)
+            except ValueError:
+                continue
+            regex = pattern_edit.text().strip()
+            if regex:
+                zone["pattern"] = regex
+            zone["ocr"] = bool(ocr_btn.isChecked())
+            lang = (lang_edit.text() or "").strip()
+            if lang:
+                zone["lang"] = lang
+            output.append(zone)
+        return output
+
+    def pick_coords(self, coord_edit):
+        dlg = ZoneSelectorDialog(self)
+        if dlg.exec_() == QtWidgets.QDialog.Accepted:
+            coords = dlg.get_coords()
+            if coords:
+                x1, y1, x2, y2 = coords
+                coord_edit.setText(f"X1={x1},Y1={y1},X2={x2},Y2={y2}")
+
+    def _parse_coords(self, text):
+        pattern = r'X1\s*=\s*(\d+),\s*Y1\s*=\s*(\d+),\s*X2\s*=\s*(\d+),\s*Y2\s*=\s*(\d+)'
+        match = re.fullmatch(pattern, text, re.IGNORECASE)
+        if not match:
+            raise ValueError(f"Coordonnées invalides: {text}")
+        x1, y1, x2, y2 = map(int, match.groups())
+        return {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
+
+    def test_zone_on_pdf(self, zone_name, coords_text, pattern, result_label, use_ocr=False, lang=""):
+        """Test une extraction de zone + regex (avec OCR optionnel) sur un PDF et affiche le résultat."""
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Choisir un PDF pour tester la zone", filter="PDF (*.pdf)"
+        )
+        if not path:
+            return
+
+        try:
+            coords = self._parse_coords(coords_text)
+            extracted = extract_text_from_zone(
+                path,
+                (coords["x1"], coords["y1"], coords["x2"], coords["y2"]),
+                use_ocr=use_ocr,
+                tesseract_path=None,  # résolu en interne côté utilitaire
+                lang=lang or None
+            )
+
+            val = extracted
+            if pattern.strip():
+                rx = re.compile(pattern)
+                m = rx.search(extracted)
+                if m:
+                    val = m.group(1) if m.lastindex else m.group(0)
+
+            if val.strip():
+                result_label.setText(f"✅ {zone_name} = {val.strip()}")
+                result_label.setStyleSheet("color: green; font-size: 10pt;")
+            else:
+                result_label.setText("⚠️ Aucun match")
+                result_label.setStyleSheet("color: red; font-size: 10pt;")
+
+        except Exception as e:
+            result_label.setText(f"❌ Erreur : {e}")
+            result_label.setStyleSheet("color: red; font-size: 10pt;")
