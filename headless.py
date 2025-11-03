@@ -147,6 +147,10 @@ def run_headless(profile_path: str,
         if patt:
             zone["pattern"] = patt
         zone["ocr"] = bool(z.get("ocr", False))
+        newline_val = z.get("newline_replacement")
+        if newline_val is None:
+            newline_val = " "
+        zone["newline_replacement"] = str(newline_val)
         zones.append(zone)
 
     split_regex   = (profil.get("split_regex") or "").strip() or None

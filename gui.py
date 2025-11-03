@@ -349,7 +349,7 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
         # Zones d'extraction (y compris si coords/regex incomplètes)
         for tup in getattr(self.zone_widget, "zones", []):
             try:
-                name_edit = tup[0]  # (name_edit, coord_edit, pattern_edit, container, result_label, ocr_btn)
+                name_edit = tup[0]  # (name, coords, pattern, newline, container, result, ocr, lang)
                 name = name_edit.text().strip()
                 if name:
                     names.append(name)
@@ -505,12 +505,12 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
                 self.zone_widget.clear_zones()
             except Exception:
                 for tup in getattr(self.zone_widget, "zones", []):
-                    cont = tup[3]  # container
+                    cont = tup[4]  # container
                     cont.setParent(None)
                 self.zone_widget.zones = []
         else:
             for tup in getattr(self.zone_widget, "zones", []):
-                cont = tup[3]
+                cont = tup[4]
                 cont.setParent(None)
             self.zone_widget.zones = []
 
@@ -521,13 +521,20 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
             name_edit  = tup[0]
             coord_edit = tup[1]
             patt_edit  = tup[2]
-            ocr_btn    = tup[5] if len(tup) > 5 else None  # 6e élément
-            lang_edit  = tup[6] if len(tup) > 6 else None  # 7e élément (nouveau)
+            newline_edit = tup[3] if len(tup) > 3 else None# caractere de remplacement de retour a la ligne
+            ocr_btn    = tup[6] if len(tup) > 6 else None  # bouton OCR
+            lang_edit  = tup[7] if len(tup) > 7 else None  # champ langue
 
             name_edit.setText((z or {}).get("name", ""))
             if all(k in (z or {}) for k in ("x1", "y1", "x2", "y2")):
                 coord_edit.setText(f"X1={z['x1']},Y1={z['y1']},X2={z['x2']},Y2={z['y2']}")
             patt_edit.setText((z or {}).get("pattern", ""))
+
+            if newline_edit is not None:
+                newline_val = (z or {}).get("newline_replacement")
+                if newline_val is None:
+                    newline_val = " "
+                newline_edit.setText(str(newline_val))
 
             if ocr_btn is not None:
                 ocr_btn.setChecked(bool((z or {}).get("ocr", False)))

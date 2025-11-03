@@ -139,6 +139,7 @@ class PDFSplitterRenamer:
         if not raw:
             return ""
 
+        value = raw
         pattern = zone.get("pattern")
         if pattern:
             try:
@@ -146,11 +147,25 @@ class PDFSplitterRenamer:
                 m = rx.search(raw)
                 if not m:
                     return ""
-                return (m.group(1) if m.lastindex else m.group(0)).strip()
+                value = (m.group(1) if m.lastindex else m.group(0)).strip()
             except re.error:
                 return ""
 
-        return raw
+        return self._apply_zone_newline_replacement(value, zone)
+
+    @staticmethod
+    def _apply_zone_newline_replacement(text: str, zone: dict) -> str:
+        if not text:
+            return ""
+        repl = zone.get("newline_replacement")
+        if repl is None:
+            repl = zone.get("newline_replace")
+        if repl is None:
+            repl = " "
+        repl = str(repl)
+        if repl == "":
+            return text.replace("\r\n", "").replace("\r", "").replace("\n", "")
+        return text.replace("\r\n", repl).replace("\r", repl).replace("\n", repl)
 
     def _sanitize_filename(self, raw: str) -> str:
         """Nettoie et garantit l'extension .pdf."""

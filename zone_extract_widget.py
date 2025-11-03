@@ -49,6 +49,14 @@ class ZoneExtractWidget(QtWidgets.QWidget):
         pattern_edit.textChanged.connect(self.zones_changed.emit)
         row.addWidget(pattern_edit)
 
+        newline_edit = QtWidgets.QLineEdit("", self)
+        newline_edit.setPlaceholderText("Rempl. retour chariot")
+        newline_edit.setToolTip("Caractère(s) à utiliser à la place des retours ligne pour cette zone")
+        # newline_edit.setFixedWidth(80)
+        newline_edit.textChanged.connect(self.zones_changed.emit)
+        row.addWidget(newline_edit)
+
+
         # 🟧/🟩 Toggle OCR par zone
         ocr_btn = QtWidgets.QToolButton(self)
         ocr_btn.setCheckable(True)
@@ -98,18 +106,38 @@ class ZoneExtractWidget(QtWidgets.QWidget):
 
         # Connecter bouton test (respecte OCR + langue)
         btn_test.clicked.connect(
-            lambda _, n=name_edit, c=coord_edit, p=pattern_edit, r=result_label, obtn=ocr_btn, lg=lang_edit:
-                self.test_zone_on_pdf(n.text(), c.text(), p.text(), r, obtn.isChecked(), lg.text().strip())
+            lambda _, n=name_edit, c=coord_edit, p=pattern_edit, r=result_label,
+                     obtn=ocr_btn, lg=lang_edit, nl=newline_edit:
+                self.test_zone_on_pdf(
+                    n.text(),
+                    c.text(),
+                    p.text(),
+                    r,
+                    obtn.isChecked(),
+                    lg.text().strip(),
+                    nl.text(),
+                )
         )
 
         self.layout.addWidget(container)
         # On stocke aussi le bouton OCR et la langue dans le tuple
         # IMPORTANT : on ajoute lang_edit en dernier pour ne pas casser les indices existants ailleurs
-        self.zones.append((name_edit, coord_edit, pattern_edit, container, result_label, ocr_btn, lang_edit))
+        self.zones.append(
+            (
+                name_edit,
+                coord_edit,
+                pattern_edit,
+                newline_edit,
+                container,
+                result_label,
+                ocr_btn,
+                lang_edit,
+            )
+        )
         self.zones_changed.emit()
 
     def remove_zone(self, widget):
-        for i, (_, _, _, cont, _, _, _) in enumerate(self.zones):
+        for i, (_, _, _, _, cont, _, _, _) in enumerate(self.zones):
             if cont == widget:
                 self.layout.removeWidget(cont)
                 cont.setParent(None)
@@ -120,10 +148,10 @@ class ZoneExtractWidget(QtWidgets.QWidget):
     def get_zones(self):
         """
         Retourne une liste de dicts zones :
-        {"name","x1","y1","x2","y2","pattern"?(opt),"ocr":bool,"lang"?(opt)}
+        {"name","x1","y1","x2","y2","pattern"?(opt),"ocr":bool,"lang"?(opt),"newline_replacement":str}
         """
         output = []
-        for name_edit, coord_edit, pattern_edit, _, _, ocr_btn, lang_edit in self.zones:
+        for name_edit, coord_edit, pattern_edit, newline_edit, _, _, ocr_btn, lang_edit in self.zones:
             name = name_edit.text().strip()
             if not name:
                 continue
@@ -141,6 +169,10 @@ class ZoneExtractWidget(QtWidgets.QWidget):
             lang = (lang_edit.text() or "").strip()
             if lang:
                 zone["lang"] = lang
+            newline = newline_edit.text()
+            if newline is None:
+                newline = " "
+            zone["newline_replacement"] = newline
             output.append(zone)
         return output
 
@@ -160,7 +192,25 @@ class ZoneExtractWidget(QtWidgets.QWidget):
         x1, y1, x2, y2 = map(int, match.groups())
         return {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
 
-    def test_zone_on_pdf(self, zone_name, coords_text, pattern, result_label, use_ocr=False, lang=""):
+    @staticmethod
+    def _apply_newline_replacement(text: str, replacement: str) -> str:
+        if not text:
+            return ""
+        repl = " " if replacement is None else replacement
+        if repl == "":
+            return text.replace("\r\n", "").replace("\r", "").replace("\n", "")
+        return text.replace("\r\n", repl).replace("\r", repl).replace("\n", repl)
+
+    def test_zone_on_pdf(
+        self,
+        zone_name,
+        coords_text,
+        pattern,
+        result_label,
+        use_ocr=False,
+        lang="",
+        newline_text=" ",
+    ):
         """Test une extraction de zone + regex (avec OCR optionnel) sur un PDF et affiche le résultat."""
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "Choisir un PDF pour tester la zone", filter="PDF (*.pdf)"
@@ -184,6 +234,9 @@ class ZoneExtractWidget(QtWidgets.QWidget):
                 m = rx.search(extracted)
                 if m:
                     val = m.group(1) if m.lastindex else m.group(0)
+                    
+            replacement = newline_text if newline_text is not None else " "
+            val = self._apply_newline_replacement(val, replacement)
 
             if val.strip():
                 result_label.setText(f"✅ {zone_name} = {val.strip()}")
