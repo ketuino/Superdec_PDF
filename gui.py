@@ -70,7 +70,8 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
         self.rule_manager = RuleManager()
         self.char_replacements = {}
         self.csv_selected_columns = None  # ordre/filtrage choisi par l’utilisateur
-
+        self._csv_known_columns = set()
+        
         # ----- UI racine -----
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -797,9 +798,29 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
         zone_fields = self.zone_widget.get_zones()
 
         all_cols = self.build_default_csv_columns(template, extraction_fields, zone_fields)
-        current = self.csv_selected_columns if self.csv_selected_columns else all_cols
 
-        dlg = CsvOptionsDialog(self, all_columns=current)
+        saved = self.csv_selected_columns or []
+        ordered_cols = []
+        seen = set()
+        for col in saved:
+            if col in all_cols and col not in seen:
+                ordered_cols.append(col)
+                seen.add(col)
+        for col in all_cols:
+            if col not in seen:
+                ordered_cols.append(col)
+                seen.add(col)
+
+        known = getattr(self, "_csv_known_columns", set())
+        new_cols = [c for c in all_cols if c not in known]
+        selected_set = set(saved)
+        if new_cols:
+            selected_set.update(new_cols)
+        selected_for_dialog = None if not selected_set else [c for c in ordered_cols if c in selected_set]
+
+        self._csv_known_columns = set(all_cols)
+
+        dlg = CsvOptionsDialog(self, all_columns=ordered_cols, selected_columns=selected_for_dialog)
         if dlg.exec_() == QtWidgets.QDialog.Accepted:
             order = dlg.get_all_columns_in_current_order()
             selected = dlg.get_selected_columns()

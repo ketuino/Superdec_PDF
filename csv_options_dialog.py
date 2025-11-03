@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-from typing import List, Sequence
+from typing import List, Sequence, Optional
 from PyQt5 import QtWidgets, QtCore, QtGui
 
 # Importez la feuille de style
@@ -140,7 +140,7 @@ class CsvOptionsDialog(QtWidgets.QDialog):
     - Raccourcis: Ctrl+↑ / Ctrl+↓
     """
 
-    def __init__(self, parent=None, all_columns: Sequence[str] = ()):
+    def __init__(self, parent=None, all_columns: Sequence[str] = (), selected_columns: Optional[Sequence[str]] = None):
         super().__init__(parent)
 
         # Appliquez la feuille de style globale
@@ -205,9 +205,10 @@ class CsvOptionsDialog(QtWidgets.QDialog):
         )
         layout.addWidget(box)
 
-        self._original = list(all_columns)
+        self._original_columns = list(all_columns)
+        self._original_selected = list(selected_columns) if selected_columns is not None else None
         self._grip_icon = make_grip_icon()
-        self.set_columns(all_columns)
+        self.set_columns(all_columns, selected_columns)
 
         # Connexions
         self.btn_select_all.clicked.connect(self._check_all)
@@ -220,8 +221,9 @@ class CsvOptionsDialog(QtWidgets.QDialog):
         self.list.moved.connect(self._on_list_moved)
 
     # ---------- API ----------
-    def set_columns(self, columns: Sequence[str]):
+    def set_columns(self, columns: Sequence[str], selected_columns: Optional[Sequence[str]] = None):
         self.list.clear()
+        selected_set = set(selected_columns) if selected_columns is not None else None
         for col in columns:
             it = QtWidgets.QListWidgetItem()
             it.setText(col)
@@ -233,7 +235,10 @@ class CsvOptionsDialog(QtWidgets.QDialog):
                 | QtCore.Qt.ItemIsDragEnabled
                 | QtCore.Qt.ItemIsSelectable
             )
-            it.setCheckState(QtCore.Qt.Checked)  # par défaut: inclus
+            if selected_set is None or col in selected_set:
+                it.setCheckState(QtCore.Qt.Checked)  # par défaut: inclus
+            else:
+                it.setCheckState(QtCore.Qt.Unchecked)
             it.setToolTip("Glissez depuis la poignée ≡ pour déplacer cet élément.")
             self.list.addItem(it)
 
@@ -261,7 +266,7 @@ class CsvOptionsDialog(QtWidgets.QDialog):
             self.list.item(i).setCheckState(QtCore.Qt.Unchecked)
 
     def _reset(self):
-        self.set_columns(self._original)
+        self.set_columns(self._original_columns, self._original_selected)
 
     def _on_list_moved(self):
         # Hook si tu veux réagir au réordonnancement (debug/log/persist)
