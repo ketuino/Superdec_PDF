@@ -91,7 +91,9 @@ class PlaceholderManager:
 
         # 7) Nom du fichier source sans extension
         if source_name:
-            base = os.path.splitext(os.path.basename(source_name))[0]
+            base = os.path.basename(source_name)
+            if base.lower().endswith('.pdf'):
+                base = base[:-4]  # retire uniquement l'extension .pdf (insensible à la casse)
             name = name.replace('[SourcePDF]', base)
 
         return name
