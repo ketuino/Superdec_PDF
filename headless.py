@@ -41,6 +41,7 @@ from logic import process_documents
 
 # L'export CSV lit l'ordre/filtrage des colonnes via selected_columns
 from exportCSV import process_and_export_csv
+from language import tr
 
 
 def _build_rule_manager(profil: dict) -> RuleManager:
@@ -52,13 +53,13 @@ def _build_rule_manager(profil: dict) -> RuleManager:
 
 def _ensure_path(desc: str, path: Optional[str], must_exist: bool = True, is_dir: Optional[bool] = None):
     if not path:
-        raise ValueError(f"{desc} non spécifié")
+        raise ValueError(tr("{desc} non spécifié", desc=desc))
     if must_exist and not os.path.exists(path):
-        raise FileNotFoundError(f"{desc} introuvable : {path}")
+        raise FileNotFoundError(tr("{desc} introuvable : {path}", desc=desc, path=path))
     if is_dir is True and not os.path.isdir(path):
-        raise NotADirectoryError(f"{desc} n'est pas un dossier : {path}")
+        raise NotADirectoryError(tr("{desc} n'est pas un dossier : {path}", desc=desc, path=path))
     if is_dir is False and not os.path.isfile(path):
-        raise FileNotFoundError(f"{desc} n'est pas un fichier : {path}")
+        raise FileNotFoundError(tr("{desc} n'est pas un fichier : {path}", desc=desc, path=path))
 
 
 def _print_progress(evt: str, data: dict, quiet: bool = False):
@@ -66,21 +67,21 @@ def _print_progress(evt: str, data: dict, quiet: bool = False):
         return
     if evt == "start":
         total = int(data.get("total_files", 0))
-        print(f"[START] {total} fichier(s) à traiter")
+        print(tr("[START] {total} fichier(s) à traiter", total=total))
     elif evt == "file":
         idx = data.get("index")
         total = data.get("total")
         name = data.get("name")
-        print(f"[RUN]   [{idx}/{total}] {name}")
+        print(tr("[RUN]   [{idx}/{total}] {name}", idx=idx, total=total, name=name))
     elif evt == "file_done":
         idx = data.get("index")
         total = data.get("total")
         name = data.get("name")
         segs = data.get("segments", 0)
-        print(f"[DONE]  [{idx}/{total}] {name} → {segs} segment(s)")
+        print(tr("[DONE]  [{idx}/{total}] {name} → {segments} segment(s)", idx=idx, total=total, name=name, segments=segs))
     elif evt == "done":
         total_segments = data.get("total_segments", 0)
-        print(f"[END]   Total segments : {total_segments}")
+        print(tr("[END]   Total segments : {total_segments}", total_segments=total_segments))
 
 
 def run_headless(profile_path: str,
@@ -163,17 +164,17 @@ def run_headless(profile_path: str,
 
     # 4) Vérifs chemins
     if folder_mode:
-        _ensure_path("Dossier source", source_path, True, is_dir=True)
+        _ensure_path(tr("Dossier source"), source_path, True, is_dir=True)
     else:
-        _ensure_path("Fichier source", source_path, True, is_dir=False)
+        _ensure_path(tr("Fichier source"), source_path, True, is_dir=False)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
     else:
-        raise ValueError("Dossier de sortie non spécifié")
+        raise ValueError(tr("Dossier de sortie non spécifié"))
 
     if archive_enabled:
         if not archive_dir:
-            raise ValueError("Archive activée mais 'archive_dir' vide")
+            raise ValueError(tr("Archive activée mais 'archive_dir' vide"))
         os.makedirs(archive_dir, exist_ok=True)
 
     # 5) Lancer le traitement principal
@@ -223,16 +224,23 @@ def run_headless(profile_path: str,
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Superdec - mode headless (sans UI)")
-    p.add_argument("--profile", required=True, help="Chemin du profil JSON")
-    p.add_argument("--source", help="Override du chemin source (fichier ou dossier)")
-    p.add_argument("--out", help="Override du dossier de sortie")
-    p.add_argument("--archive", help="Override du dossier d'archive (active aussi archive_enabled)")
+    p = argparse.ArgumentParser(description=tr("Superdec - mode headless (sans UI)"))
+    p.add_argument("--profile", required=True, help=tr("Chemin du profil JSON"))
+    p.add_argument("--source", help=tr("Override du chemin source (fichier ou dossier)"))
+    p.add_argument("--out", help=tr("Override du dossier de sortie"))
+    p.add_argument(
+        "--archive",
+        help=tr("Override du dossier d'archive (active aussi archive_enabled)"),
+    )
     g = p.add_mutually_exclusive_group()
-    g.add_argument("--folder", action="store_true", help="Force le mode dossier")
-    g.add_argument("--single", action="store_true", help="Force le mode fichier unique")
-    p.add_argument("--no-csv", action="store_true", help="Désactive l'export CSV, même si actif dans le profil")
-    p.add_argument("--debug", action="store_true", help="Logs supplémentaires")
+    g.add_argument("--folder", action="store_true", help=tr("Force le mode dossier"))
+    g.add_argument("--single", action="store_true", help=tr("Force le mode fichier unique"))
+    p.add_argument(
+        "--no-csv",
+        action="store_true",
+        help=tr("Désactive l'export CSV, même si actif dans le profil"),
+    )
+    p.add_argument("--debug", action="store_true", help=tr("Logs supplémentaires"))
     return p.parse_args(argv)
 
 
@@ -249,10 +257,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             disable_csv=args.no_csv,
             debug=args.debug,
         )
-        print(f"\n✅ Terminé : {total} segment(s) généré(s).")
+        print(tr("\n✅ Terminé : {total} segment(s) généré(s).", total=total))
         return 0
     except Exception as e:
-        print(f"\n❌ Erreur : {e}", file=sys.stderr)
+        print(tr("\n❌ Erreur : {error}", error=e), file=sys.stderr)
         return 1
 
 

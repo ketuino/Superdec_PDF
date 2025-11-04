@@ -5,10 +5,22 @@ import os
 import sys
 import argparse
 import ctypes
-import msvcrt
+
+if os.name == "nt":  # pragma: no cover - spécifique à Windows
+    import msvcrt  # noqa: F401 - peut être utilisé par des modules tiers
 
 # Import headless sans PyQt (utile sur une machine sans GUI)
 from headless import run_headless
+from language import (
+    DEFAULT_LANGUAGE,
+    available_languages,
+    set_language,
+    tr,
+)
+
+ENV_LANGUAGE = os.environ.get("SUPERDEC_LANG")
+if ENV_LANGUAGE:
+    set_language(ENV_LANGUAGE)
 
 
 def _ensure_console_for_headless():
@@ -51,30 +63,53 @@ def _ensure_console_for_headless():
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
-        description="Superdec - Découpe & Renommage PDF (GUI par défaut, headless avec -command)."
+        description=tr(
+            "Superdec - Découpe & Renommage PDF (GUI par défaut, headless avec -command)."
+        )
     )
 
     # --- Sélecteur de mode ---
     p.add_argument(
-        "-command", "--command", action="store_true",
-        help="Lance en mode headless (sans interface graphique)."
+        "-command",
+        "--command",
+        action="store_true",
+        help=tr("Lance en mode headless (sans interface graphique)."),
     )
 
     # --- Paramètres headless ---
-    p.add_argument("--profile", help="Chemin du profil JSON (recommandé en headless)")
-    p.add_argument("--profil", help="Alias de --profile", dest="profil_alias")
+    p.add_argument("--profile", help=tr("Chemin du profil JSON (recommandé en headless)"))
+    p.add_argument("--profil", help=tr("Alias de --profile"), dest="profil_alias")
 
-    p.add_argument("--source", help="Override du chemin source (fichier ou dossier)")
-    p.add_argument("--out", help="Override du dossier de sortie")
-    p.add_argument("--destination", help="Alias de --out", dest="out_alias")
+    p.add_argument("--source", help=tr("Override du chemin source (fichier ou dossier)"))
+    p.add_argument("--out", help=tr("Override du dossier de sortie"))
+    p.add_argument("--destination", help=tr("Alias de --out"), dest="out_alias")
 
-    p.add_argument("--archive", help="Override du dossier d'archive (active archive_enabled)")
+    p.add_argument("--archive", help=tr("Override du dossier d'archive (active archive_enabled)"))
     g = p.add_mutually_exclusive_group()
-    g.add_argument("--folder", action="store_true", help="Force le mode dossier")
-    g.add_argument("--single", action="store_true", help="Force le mode fichier unique")
+    g.add_argument("--folder", action="store_true", help=tr("Force le mode dossier"))
+    g.add_argument("--single", action="store_true", help=tr("Force le mode fichier unique"))
 
-    p.add_argument("--no-csv", action="store_true", help="Désactive l'export CSV, même si actif dans le profil")
-    p.add_argument("--debug", action="store_true", help="Logs supplémentaires en console (headless)")
+    p.add_argument(
+        "--no-csv",
+        action="store_true",
+        help=tr("Désactive l'export CSV, même si actif dans le profil"),
+    )
+    p.add_argument(
+        "--debug",
+        action="store_true",
+        help=tr("Logs supplémentaires en console (headless)"),
+    )
+
+    langs = list(available_languages())
+    p.add_argument(
+        "--lang",
+        choices=langs,
+        help=tr(
+            "Langue de l'application (par défaut : {default}). Disponible : {languages}.",
+            default=DEFAULT_LANGUAGE,
+            languages=", ".join(langs),
+        ),
+    )
 
     return p.parse_args(argv)
 
@@ -86,12 +121,18 @@ def main(argv=None) -> int:
     profile_path = args.profile or args.profil_alias
     out_dir = args.out or args.out_alias
 
+    if args.lang:
+        set_language(args.lang)
+
     if args.command:
         _ensure_console_for_headless()
 
         # --- MODE HEADLESS ---
         if not profile_path:
-            print("❌ En mode headless, précise au minimum --profile <chemin.json>", file=sys.stderr)
+            print(
+                tr("❌ En mode headless, précise au minimum --profile <chemin.json>"),
+                file=sys.stderr,
+            )
             return 2
 
         try:
@@ -105,10 +146,10 @@ def main(argv=None) -> int:
                 disable_csv=args.no_csv,
                 debug=args.debug,
             )
-            print(f"\n✅ Terminé : {total} segment(s) généré(s).")
+            print(tr("\n✅ Terminé : {total} segment(s) généré(s).", total=total))
             return 0
         except Exception as e:
-            print(f"\n❌ Erreur headless : {e}", file=sys.stderr)
+            print(tr("\n❌ Erreur headless : {error}", error=e), file=sys.stderr)
             return 1
 
     # --- MODE GUI ---
