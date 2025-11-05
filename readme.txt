@@ -129,6 +129,25 @@ Exécution en mode debug :
 Création d’un exécutable (optionnel) :
     pyinstaller --noconsole --onefile --icon=icon.ico main.py
 
+VALIDATION DES MODIFICATIONS SUR GIT
+------------------------------------
+
+Pour vérifier et valider vos changements dans la branche de travail actuelle :
+
+1. Inspecter les fichiers modifiés :
+       git status -sb
+       git diff
+2. Lancer les vérifications avant commit (ex. compilation à blanc) :
+       python -m compileall gui.py zone_extract_widget.py zone_extract_gui.py rules_manager.py i18n.py
+3. Ajouter les fichiers à valider :
+       git add <fichiers>
+4. Enregistrer le commit avec un message explicite :
+       git commit -m "Votre message de commit"
+5. Envoyer la branche sur le dépôt distant :
+       git push
+
+Ces étapes garantissent que vos modifications locales sont contrôlées, testées puis publiées sur la branche GitHub active.
+
 ------------------------------------------------------------
 
 AUTEUR

@@ -13,6 +13,7 @@ from char_replacements   import CharReplacementsDialog
 from logic               import process_documents
 from zone_extract_widget import ZoneExtractWidget
 from logoentreprise import make_logo_label  # + helpers pour le logo
+from i18n import available_languages, get_language, set_language, tr
 
 
 # Dialogue d’options CSV (ordre/visibilité des colonnes)
@@ -24,12 +25,12 @@ except Exception:
 class RunProgress(QtWidgets.QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Traitement en cours…")
+        self.setWindowTitle(tr("progress_title"))
         self.setModal(True)
         self.setMinimumWidth(480)
 
         v = QtWidgets.QVBoxLayout(self)
-        self.lbl = QtWidgets.QLabel("Préparation…")
+        self.lbl = QtWidgets.QLabel(tr("progress_preparing"))
         self.bar = QtWidgets.QProgressBar()
         self.bar.setMinimum(0)
         self.bar.setMaximum(0)  # indéterminé au début
@@ -42,27 +43,33 @@ class RunProgress(QtWidgets.QDialog):
     def start(self, total_files: int):
         self.bar.setMaximum(max(1, total_files))
         self.bar.setValue(0)
-        self.lbl.setText(f"Fichiers à traiter : {total_files}")
+        self.lbl.setText(tr("progress_total_files", total=total_files))
 
     def on_file(self, idx: int, total: int, name: str):
         self.bar.setMaximum(max(1, total))
         self.bar.setValue(min(idx-1, total))
-        self.lbl.setText(f"[{idx}/{total}] {name}")
+        self.lbl.setText(tr("progress_file", index=idx, total=total, name=name))
 
     def on_file_done(self, idx: int, total: int, name: str, segments: int):
         self.bar.setMaximum(max(1, total))
         self.bar.setValue(min(idx, total))
-        self.lbl.setText(f"Terminé [{idx}/{total}] {name} → {segments} segment(s)")
+        self.lbl.setText(
+            tr("progress_file_done", index=idx, total=total, name=name, segments=segments)
+        )
 
     def finish(self, total_segments: int):
         self.bar.setValue(self.bar.maximum())
-        self.lbl.setText(f"Terminé : {total_segments} segment(s) générés")
+        self.lbl.setText(tr("progress_finish", total_segments=total_segments))
+
+    def retranslate_ui(self):
+        self.setWindowTitle(tr("progress_title"))
+        self.lbl.setText(tr("progress_preparing"))
 
 
 class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("📄 Superdec v1.0.3 - Découpe & Renommage PDF - Par Julien KETTER")
+        self.setWindowTitle(tr("window_title"))
         self.setMinimumSize(1600, 900)
         self.setStyleSheet(STYLESHEET)
 
@@ -79,22 +86,33 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
 
         # Profils & Règles embarqués
         profile_layout = QtWidgets.QHBoxLayout()
-        btn_import = QtWidgets.QPushButton("📂 Importer profil")
-        btn_import.clicked.connect(self.import_profile)
-        btn_export = QtWidgets.QPushButton("💾 Exporter profil")
-        btn_export.clicked.connect(self.export_profile)
-        btn_rules = QtWidgets.QPushButton("🛠 Gérer les règles")
-        btn_rules.clicked.connect(self.open_rules_dialog)
-        profile_layout.addWidget(btn_import)
-        profile_layout.addWidget(btn_export)
-        profile_layout.addWidget(btn_rules)
+        self.btn_import = QtWidgets.QPushButton()
+        self.btn_import.clicked.connect(self.import_profile)
+        self.btn_export = QtWidgets.QPushButton()
+        self.btn_export.clicked.connect(self.export_profile)
+        self.btn_rules = QtWidgets.QPushButton()
+        self.btn_rules.clicked.connect(self.open_rules_dialog)
+        profile_layout.addWidget(self.btn_import)
+        profile_layout.addWidget(self.btn_export)
+        profile_layout.addWidget(self.btn_rules)
+        profile_layout.addStretch()
+        self.language_label = QtWidgets.QLabel()
+        self.language_combo = QtWidgets.QComboBox()
+        current_lang = get_language()
+        for code, label in available_languages():
+            self.language_combo.addItem(label, code)
+            if code == current_lang:
+                self.language_combo.setCurrentIndex(self.language_combo.count() - 1)
+        self.language_combo.currentIndexChanged.connect(self.on_language_changed)
+        profile_layout.addWidget(self.language_label)
+        profile_layout.addWidget(self.language_combo)
         main_layout.addLayout(profile_layout)
 
         # ----- Options générales -----
         options_line = QtWidgets.QHBoxLayout()
-        self.folder_mode_checkbox = QtWidgets.QCheckBox("Traiter tout le dossier")
+        self.folder_mode_checkbox = QtWidgets.QCheckBox()
         self.folder_mode_checkbox.toggled.connect(self.toggle_source_mode)
-        self.archive_checkbox = QtWidgets.QCheckBox("Déplacer et archiver les fichiers sources")
+        self.archive_checkbox = QtWidgets.QCheckBox()
         self.archive_checkbox.toggled.connect(self.toggle_archive_mode)
         options_line.addWidget(self.folder_mode_checkbox)
         options_line.addWidget(self.archive_checkbox)
@@ -103,9 +121,8 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
 
         # ----- Export CSV + BOUTON OPTIONS CSV -----
         csv_line = QtWidgets.QHBoxLayout()
-        self.csv_checkbox = QtWidgets.QCheckBox("Exporter les extractions en CSV")
-        self.csv_options_btn = QtWidgets.QPushButton("🛠 Options CSV")
-        self.csv_options_btn.setToolTip("Choisir l'ordre et les colonnes à exporter dans le CSV")
+        self.csv_checkbox = QtWidgets.QCheckBox()
+        self.csv_options_btn = QtWidgets.QPushButton()
         self.csv_options_btn.clicked.connect(self.open_csv_options)
         csv_line.addWidget(self.csv_checkbox)
         csv_line.addWidget(self.csv_options_btn)
@@ -114,47 +131,49 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
 
         # ----- Sélection des chemins -----
         paths_line = QtWidgets.QHBoxLayout()
-        self.select_btn = QtWidgets.QPushButton("📄 Source PDF")
+        self.select_btn = QtWidgets.QPushButton()
         self.select_btn.clicked.connect(self.select_source)
-        self.file_label = QtWidgets.QLabel("Aucun fichier sélectionné")
+        self.file_label = QtWidgets.QLabel()
         paths_line.addWidget(self.select_btn)
         paths_line.addWidget(self.file_label)
 
-        self.archive_btn = QtWidgets.QPushButton("📂 Dossier archive")
+        self.archive_btn = QtWidgets.QPushButton()
         self.archive_btn.clicked.connect(self.select_archive_dir)
-        self.archive_label = QtWidgets.QLabel("Aucun dossier sélectionné")
+        self.archive_label = QtWidgets.QLabel()
         self.archive_btn.setEnabled(self.archive_checkbox.isChecked())
         paths_line.addWidget(self.archive_btn)
         paths_line.addWidget(self.archive_label)
 
-        self.dest_btn = QtWidgets.QPushButton("📂 Destination")
+        self.dest_btn = QtWidgets.QPushButton()
         self.dest_btn.clicked.connect(self.select_outdir)
-        self.out_label = QtWidgets.QLabel("Aucun dossier sélectionné")
+        self.out_label = QtWidgets.QLabel()
         paths_line.addWidget(self.dest_btn)
         paths_line.addWidget(self.out_label)
         main_layout.addLayout(paths_line)
 
         # ----- Découpe simple -----
-        group_simple = QtWidgets.QGroupBox("Découpe simple")
-        simple_layout = QtWidgets.QFormLayout(group_simple)
+        self.group_simple = QtWidgets.QGroupBox()
+        simple_layout = QtWidgets.QFormLayout(self.group_simple)
         self.split_regex_edit = QtWidgets.QLineEdit()
-        simple_layout.addRow("Regex pour découper", self.split_regex_edit)
+        self.split_regex_label = QtWidgets.QLabel()
+        simple_layout.addRow(self.split_regex_label, self.split_regex_edit)
 
         change_line = QtWidgets.QHBoxLayout()
-        self.change_checkbox = QtWidgets.QCheckBox("Activer")
+        self.change_checkbox = QtWidgets.QCheckBox()
         self.change_field_combo = QtWidgets.QComboBox()
         change_line.addWidget(self.change_checkbox)
         change_line.addWidget(self.change_field_combo)
-        simple_layout.addRow("Découpe sur changement de champ", change_line)
-        main_layout.addWidget(group_simple)
+        self.change_field_label = QtWidgets.QLabel()
+        simple_layout.addRow(self.change_field_label, change_line)
+        main_layout.addWidget(self.group_simple)
 
         # ----- Extraction de contenu (champs + zones) -----
-        group_extract = QtWidgets.QGroupBox("Extraction de contenu")
-        extract_layout = QtWidgets.QHBoxLayout(group_extract)
+        self.group_extract = QtWidgets.QGroupBox()
+        extract_layout = QtWidgets.QHBoxLayout(self.group_extract)
 
         # Zones d'extraction — IMPORTANT : créer AVANT add_field()
-        zones_group = QtWidgets.QGroupBox("Zones d'extraction")
-        zones_vlayout = QtWidgets.QVBoxLayout(zones_group)
+        self.zones_group = QtWidgets.QGroupBox()
+        zones_vlayout = QtWidgets.QVBoxLayout(self.zones_group)
         scroll_zones = QtWidgets.QScrollArea()
         scroll_zones.setWidgetResizable(True)
         scroll_zones.setFrameShape(QtWidgets.QFrame.NoFrame)
@@ -164,8 +183,8 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
         zones_vlayout.addWidget(scroll_zones)
 
         # Champs d'extraction (regex)
-        fields_group = QtWidgets.QGroupBox("Champs d'extraction")
-        fields_vlayout = QtWidgets.QVBoxLayout(fields_group)
+        self.fields_group = QtWidgets.QGroupBox()
+        fields_vlayout = QtWidgets.QVBoxLayout(self.fields_group)
         self.fields_container = QtWidgets.QWidget()
         self.fields_layout = QtWidgets.QVBoxLayout(self.fields_container)
         self.fields_layout.setContentsMargins(6, 6, 6, 6)
@@ -177,15 +196,15 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
         self.extraction_widgets = []
 
         # Ajoute les deux colonnes au layout
-        extract_layout.addWidget(fields_group, 1)
-        extract_layout.addWidget(zones_group, 1)
-        main_layout.addWidget(group_extract, 1)
+        extract_layout.addWidget(self.fields_group, 1)
+        extract_layout.addWidget(self.zones_group, 1)
+        main_layout.addWidget(self.group_extract, 1)
 
         # Maintenant que zone_widget existe, on peut ajouter un champ par défaut
         self.add_field()
 
         # ----- Modèle de nom de fichier -----
-        template_group = QtWidgets.QGroupBox("Modèle de nom de fichier")
+        self.template_group = QtWidgets.QGroupBox()
 
         # ====== Modèle position / marges ======
         # X : inchangé (il était correct chez toi)
@@ -208,45 +227,30 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
             return m_right, m_bottom
 
         # Layout du groupbox : il ne contiendra que le "contenu normal".
-        tpl_layout = QtWidgets.QVBoxLayout(template_group)
+        tpl_layout = QtWidgets.QVBoxLayout(self.template_group)
         tpl_layout.setContentsMargins(8, 8, 8, 8)
 
         # === Contenu normal dans un widget dédié, géré par le layout ===
-        content_widget = QtWidgets.QWidget(template_group)
+        content_widget = QtWidgets.QWidget(self.template_group)
         content_vlayout = QtWidgets.QVBoxLayout(content_widget)
         content_vlayout.setContentsMargins(0, 0, 0, 0)
 
-        example_lbl = QtWidgets.QLabel(
-            "Exemple : REF-[Pages]-<NomChamp1>-<NomChamp2>-(NomZone1)-[i000-0].pdf"
-        )
-        example_lbl.setWordWrap(False)
+        self.example_lbl = QtWidgets.QLabel()
+        self.example_lbl.setWordWrap(False)
 
         self.replace_table_btn = QtWidgets.QToolButton()
-        self.replace_table_btn.setText("🔄 Options de remplacement")
-        self.replace_table_btn.setToolTip("Table de remplacement")
         self.replace_table_btn.setAutoRaise(True)
         self.replace_table_btn.clicked.connect(self.open_replace_table_dialog)
 
         head = QtWidgets.QHBoxLayout()
-        head.addWidget(example_lbl)
+        head.addWidget(self.example_lbl)
         head.addStretch()
         head.addWidget(self.replace_table_btn)
         content_vlayout.addLayout(head)
 
-        info_lbl = QtWidgets.QLabel(
-            "<b>&lt;NomChamp&gt;</b> : champ d’extraction défini par l’utilisateur<br>"
-            "<b>(NomZone)</b> : zone d’extraction défini par l’utilisateur<br>"
-            "<b>[Pages-00]</b> : nombre de pages du segment (00 = padding)<br>"
-            "<b>[i00-0]</b> : incrémenteur (00 = padding, 0 = valeur de départ)<br>"
-            "<b>[MAJ:&lt;NomChamp&gt;]</b> <b>[min:&lt;NomChamp&gt;]</b> : convertit en MAJUSCULES ou minuscule<br>"
-            "<b>[Nompropre:&lt;NomChamp&gt;]</b> : première lettre en majuscule<br>"
-            "<b>[dJJ], [dMM], [dAAAA], [dAA]</b> : jour, mois, année actuel<br>"
-            "<b>[dHH], [dMN], [dSS]</b> : heure, minute, seconde actuel<br>"
-            "<b>[dJour]</b> : jour de la semaine    <b>[dMois]</b> : mois en toutes lettres<br>"
-            "<b>[SourcePDF]</b> : nom du fichier source sans extension"
-        )
-        info_lbl.setWordWrap(True)
-        content_vlayout.addWidget(info_lbl)
+        self.info_lbl = QtWidgets.QLabel()
+        self.info_lbl.setWordWrap(True)
+        content_vlayout.addWidget(self.info_lbl)
 
         self.template_entry = QtWidgets.QLineEdit()
         content_vlayout.addWidget(self.template_entry)
@@ -258,10 +262,10 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
         tpl_layout.addWidget(content_widget, 1)
 
         # === OVERLAY : un widget "par-dessus" qui ne capte pas la souris ===
-        overlay = QtWidgets.QWidget(template_group)
+        overlay = QtWidgets.QWidget(self.template_group)
         overlay.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents, True)
         overlay.setStyleSheet("background: transparent;")
-        overlay.setGeometry(template_group.rect())   # recouvre tout le groupbox
+        overlay.setGeometry(self.template_group.rect())   # recouvre tout le groupbox
 
         # Layout de l'overlay
         overlay_v = QtWidgets.QVBoxLayout(overlay)
@@ -292,29 +296,31 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
             ov_v.setContentsMargins(0, 0, 0, mb)  # marge BAS
 
         # Maintient l'overlay à la taille du groupbox et met à jour les marges quand on redimensionne
-        def _resize_overlay(ev, group=template_group, ov=overlay, ov_h=overlay_h, ov_v=overlay_v):
+        def _resize_overlay(ev, group=self.template_group, ov=overlay, ov_h=overlay_h, ov_v=overlay_v):
             ov.setGeometry(group.rect())
             _apply_margins_from_window(group, ov_h, ov_v)
             QtWidgets.QGroupBox.resizeEvent(group, ev)
 
-        template_group.resizeEvent = _resize_overlay
+        self.template_group.resizeEvent = _resize_overlay
 
         # Premier positionnement (au cas où aucun resize n’ait encore eu lieu)
-        _apply_margins_from_window(template_group, overlay_h, overlay_v)
+        _apply_margins_from_window(self.template_group, overlay_h, overlay_v)
 
         # Ajoute le groupbox à la fenêtre principale
-        main_layout.addWidget(template_group, 1)
+        main_layout.addWidget(self.template_group, 1)
         # ----- fin Modèle de nom de fichier -----
 
         # ----- Bouton principal -----
-        btn_execute = QtWidgets.QPushButton("✂️ Découper et/ou 🚀 Renommer")
-        btn_execute.clicked.connect(self.process)
-        main_layout.addWidget(btn_execute, alignment=QtCore.Qt.AlignCenter)
+        self.main_action_btn = QtWidgets.QPushButton()
+        self.main_action_btn.clicked.connect(self.process)
+        main_layout.addWidget(self.main_action_btn, alignment=QtCore.Qt.AlignCenter)
 
         # Chemins init
         self.source_path = None
         self.out_dir = None
         self.archive_dir = None
+
+        self.retranslate_ui()
 
 
 
@@ -391,23 +397,23 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
         vbox.setContentsMargins(4, 4, 4, 4)
 
         row = QtWidgets.QHBoxLayout()
-        name_edit = QtWidgets.QLineEdit("NomDuChamp")
+        name_edit = QtWidgets.QLineEdit(tr("default_field_name"))
         row.addWidget(name_edit)
 
         regex_edit = QtWidgets.QLineEdit()
-        regex_edit.setPlaceholderText("Regex")
+        regex_edit.setPlaceholderText(tr("regex_placeholder"))
         row.addWidget(regex_edit)
 
         plus_btn = QtWidgets.QToolButton()
         plus_btn.setText("➕")
-        plus_btn.setToolTip("Ajouter un champ")
+        plus_btn.setToolTip(tr("add_field_tooltip"))
         plus_btn.setAutoRaise(True)
         plus_btn.clicked.connect(self.add_field)
         row.addWidget(plus_btn)
 
         minus_btn = QtWidgets.QToolButton()
         minus_btn.setText("➖")
-        minus_btn.setToolTip("Supprimer ce champ")
+        minus_btn.setToolTip(tr("remove_field_tooltip"))
         minus_btn.setAutoRaise(True)
         minus_btn.setEnabled(bool(self.extraction_widgets))
         minus_btn.clicked.connect(lambda _, w=cont: self.remove_field(w))
@@ -415,10 +421,10 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
 
         test_btn = QtWidgets.QToolButton()
         test_btn.setText("🧪")
-        test_btn.setToolTip("Tester la regex sur un PDF")
+        test_btn.setToolTip(tr("test_field_tooltip"))
         test_btn.setAutoRaise(True)
         result_label = QtWidgets.QLabel("")
-        result_label.setStyleSheet("color: red; font-size: 10pt;")
+        result_label.setStyleSheet(tr("regex_test_result_style_error"))
         result_label.setWordWrap(True)
         test_btn.clicked.connect(
             lambda _, ln=name_edit, rx=regex_edit, rl=result_label: self.test_regex_on_pdf(ln.text(), rx.text(), rl)
@@ -431,6 +437,79 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
         self.fields_layout.addWidget(cont)
         self.extraction_widgets.append((name_edit, regex_edit, cont, result_label))
         self.refresh_change_fields()
+
+    def on_language_changed(self, index: int):
+        code = self.language_combo.itemData(index)
+        if not code or code == get_language():
+            return
+        set_language(code)
+        self.retranslate_ui()
+
+    def retranslate_ui(self):
+        self.setWindowTitle(tr("window_title"))
+        self.btn_import.setText(tr("import_profile_button"))
+        self.btn_export.setText(tr("export_profile_button"))
+        self.btn_rules.setText(tr("manage_rules_button"))
+        self.language_label.setText(tr("language_label"))
+
+        langs = list(available_languages())
+        self.language_combo.blockSignals(True)
+        for idx in range(self.language_combo.count()):
+            code = self.language_combo.itemData(idx)
+            for lang_code, label in langs:
+                if lang_code == code:
+                    self.language_combo.setItemText(idx, label)
+                    break
+            if code == get_language():
+                self.language_combo.setCurrentIndex(idx)
+        self.language_combo.blockSignals(False)
+
+        self.folder_mode_checkbox.setText(tr("folder_mode_checkbox"))
+        self.archive_checkbox.setText(tr("archive_checkbox"))
+        self.csv_checkbox.setText(tr("csv_checkbox"))
+        self.csv_options_btn.setText(tr("csv_options_button"))
+        self.csv_options_btn.setToolTip(tr("csv_options_tooltip"))
+
+        self.select_btn.setText(
+            tr("source_button_folder") if self.folder_mode_checkbox.isChecked() else tr("source_button_single")
+        )
+        self.file_label.setText(self.source_path or tr("file_label_empty"))
+        self.archive_btn.setText(tr("archive_button"))
+        self.archive_label.setText(self.archive_dir or tr("archive_label_empty"))
+        self.dest_btn.setText(tr("destination_button"))
+        self.out_label.setText(self.out_dir or tr("destination_label_empty"))
+
+        self.group_simple.setTitle(tr("group_simple_title"))
+        self.split_regex_label.setText(tr("split_regex_label"))
+        self.change_checkbox.setText(tr("change_checkbox"))
+        self.change_field_label.setText(tr("change_field_label"))
+
+        self.group_extract.setTitle(tr("group_extract_title"))
+        self.fields_group.setTitle(tr("fields_group_title"))
+        self.zones_group.setTitle(tr("zones_group_title"))
+
+        self.template_group.setTitle(tr("template_group_title"))
+        self.example_lbl.setText(tr("template_example"))
+        self.replace_table_btn.setText(tr("replace_table_button"))
+        self.replace_table_btn.setToolTip(tr("replace_table_tooltip"))
+        self.info_lbl.setText(tr("template_info_html"))
+
+        self.main_action_btn.setText(tr("main_action_button"))
+
+        for name_edit, regex_edit, container, _ in self.extraction_widgets:
+            if not name_edit.text().strip():
+                name_edit.setText(tr("default_field_name"))
+            regex_edit.setPlaceholderText(tr("regex_placeholder"))
+            for btn in container.findChildren(QtWidgets.QToolButton):
+                text = btn.text()
+                if text == "➕":
+                    btn.setToolTip(tr("add_field_tooltip"))
+                elif text == "➖":
+                    btn.setToolTip(tr("remove_field_tooltip"))
+                elif text == "🧪":
+                    btn.setToolTip(tr("test_field_tooltip"))
+
+        self.zone_widget.retranslate_ui()
 
     def remove_field(self, cont):
         for i, (_, _, widget, _) in enumerate(self.extraction_widgets):
@@ -459,14 +538,14 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
 
     def import_profile(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "Importer profil", filter="Profil JSON (*.json)"
+            self, tr("import_profile_dialog_title"), filter="Profil JSON (*.json)"
         )
         if not path:
             return
         try:
             profil = import_profile(path)
         except Exception as e:
-            QtWidgets.QMessageBox.critical(self, "Erreur import", str(e))
+            QtWidgets.QMessageBox.critical(self, tr("profile_import_error_title"), str(e))
             return
 
         # --- 1) CHAMPS D'EXTRACTION (regex) ---
@@ -569,16 +648,17 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
         self.source_path = profil.get("source_path") or None
         self.out_dir     = profil.get("out_dir") or None
         self.archive_dir = profil.get("archive_dir") or None
-        self.file_label.setText(self.source_path or "Aucun fichier sélectionné")
-        self.out_label.setText(self.out_dir or "Aucun dossier sélectionné")
-        self.archive_label.setText(self.archive_dir or "Aucun dossier sélectionné")
+        self.file_label.setText(self.source_path or tr("file_label_empty"))
+        self.out_label.setText(self.out_dir or tr("destination_label_empty"))
+        self.archive_label.setText(self.archive_dir or tr("archive_label_empty"))
 
         # Colonnes CSV sauvegardées (ordre + sélection)
         self.csv_selected_columns = profil.get("csv_selected_columns") or None
+        self.retranslate_ui()
 
     def export_profile(self):
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
-            self, "Exporter profil", filter="Profil JSON (*.json)"
+            self, tr("export_profile_dialog_title"), filter="Profil JSON (*.json)"
         )
         if not path:
             return
@@ -607,35 +687,53 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
 
         try:
             export_profile(profile, path)
-            QtWidgets.QMessageBox.information(self, "Export profil", f"Profil exporté vers {path}")
+            QtWidgets.QMessageBox.information(
+                self,
+                tr("profile_export_title"),
+                tr("profile_export_success", path=path),
+            )
         except Exception as e:
-            QtWidgets.QMessageBox.critical(self, "Erreur export", str(e))
+            QtWidgets.QMessageBox.critical(
+                self,
+                tr("profile_export_error_title"),
+                str(e),
+            )
 
     # ====================== Sélecteurs de chemins ======================
 
     def select_source(self):
         if self.folder_mode_checkbox.isChecked():
-            path = QtWidgets.QFileDialog.getExistingDirectory(self, "Sélectionner un dossier de PDF")
+            path = QtWidgets.QFileDialog.getExistingDirectory(
+                self, tr("select_folder_title")
+            )
         else:
-            path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Sélectionner un fichier PDF", filter="PDF (*.pdf)")
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(
+                self, tr("select_source_title"), filter="PDF (*.pdf)"
+            )
         if path:
             self.source_path = path
             self.file_label.setText(path)
 
     def select_archive_dir(self):
-        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Sélectionner un dossier archive")
+        path = QtWidgets.QFileDialog.getExistingDirectory(
+            self, tr("archive_dialog_title")
+        )
         if path:
             self.archive_dir = path
             self.archive_label.setText(path)
 
     def select_outdir(self):
-        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Sélectionner un dossier de sortie")
+        path = QtWidgets.QFileDialog.getExistingDirectory(
+            self, tr("destination_dialog_title")
+        )
         if path:
             self.out_dir = path
             self.out_label.setText(path)
 
     def toggle_source_mode(self, checked):
-        self.select_btn.setText("📂 Dossier PDF" if checked else "📄 Source PDF")
+        self.select_btn.setText(
+            tr("source_button_folder") if checked else tr("source_button_single")
+        )
 
     def toggle_archive_mode(self, checked):
         self.archive_btn.setEnabled(checked)
@@ -644,10 +742,18 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
 
     def process(self):
         if not self.source_path:
-            QtWidgets.QMessageBox.warning(self, "Erreur", "Aucune source sélectionnée")
+            QtWidgets.QMessageBox.warning(
+                self,
+                tr("error_title"),
+                tr("no_source_selected"),
+            )
             return
         if not self.out_dir:
-            QtWidgets.QMessageBox.warning(self, "Erreur", "Aucune destination sélectionnée")
+            QtWidgets.QMessageBox.warning(
+                self,
+                tr("error_title"),
+                tr("no_destination_selected"),
+            )
             return
 
         # Collecte des paramètres
@@ -725,15 +831,25 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
                         selected_columns=selected_cols,
                     )
                 except Exception as e_csv:
-                    QtWidgets.QMessageBox.warning(self, "Export CSV",
-                        f"L'export CSV a échoué, mais la découpe est terminée :\n{e_csv}")
+                    QtWidgets.QMessageBox.warning(
+                        self,
+                        tr("csv_warning_title"),
+                        tr("csv_warning_message", error=e_csv),
+                    )
 
             # Fin propre (dans tous les cas on affichera aussi un message)
             on_progress("done", {"total_segments": total})
-            QtWidgets.QMessageBox.information(self, "Terminé",
-                                              f"Traitement terminé : {total} segments générés.")
+            QtWidgets.QMessageBox.information(
+                self,
+                tr("processing_done_title"),
+                tr("processing_done_message", total=total),
+            )
         except Exception as e:
-            QtWidgets.QMessageBox.critical(self, "Erreur traitement", f"Erreur lors du traitement :\n{e}")
+            QtWidgets.QMessageBox.critical(
+                self,
+                tr("processing_error_title"),
+                tr("processing_error_message", error=e),
+            )
         finally:
             prog.close()
 
@@ -742,11 +858,13 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
     def test_regex_on_pdf(self, field_name, pattern, result_label):
         """Test rapide: lit tout le texte d’un PDF et cherche le pattern."""
         if not pattern.strip():
-            result_label.setText("⚠️ Regex vide")
-            result_label.setStyleSheet("color: red; font-size: 10pt;")
+            result_label.setText(tr("regex_empty_warning"))
+            result_label.setStyleSheet(tr("regex_test_result_style_error"))
             return
 
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choisir un PDF pour tester", filter="PDF (*.pdf)")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, tr("test_regex_dialog_title"), filter="PDF (*.pdf)"
+        )
         if not path:
             return
 
@@ -762,14 +880,14 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
             m = rx.search(text)
             if m:
                 result = m.group(1) if m.lastindex and m.lastindex >= 1 else m.group(0)
-                result_label.setText(f"✅ {field_name} = {result.strip()}")
-                result_label.setStyleSheet("color: green; font-size: 10pt;")
+                result_label.setText(tr("regex_success", name=field_name, value=result.strip()))
+                result_label.setStyleSheet(tr("regex_test_result_style_ok"))
             else:
-                result_label.setText("⚠️ Aucun match")
-                result_label.setStyleSheet("color: red; font-size: 10pt;")
+                result_label.setText(tr("regex_no_match"))
+                result_label.setStyleSheet(tr("regex_test_result_style_error"))
         except Exception as e:
-            result_label.setText(f"❌ Erreur : {e}")
-            result_label.setStyleSheet("color: red; font-size: 10pt;")
+            result_label.setText(tr("regex_error", error=e))
+            result_label.setStyleSheet(tr("regex_test_result_style_error"))
 
     # ====================== Options CSV ======================
 
@@ -788,9 +906,9 @@ class PDFSplitterRenamerApp(QtWidgets.QMainWindow):
     def open_csv_options(self):
         if CsvOptionsDialog is None:
             QtWidgets.QMessageBox.warning(
-                self, "Options CSV",
-                "Le module 'csv_options_dialog.py' est introuvable.\n"
-                "Ajoute-le au projet pour configurer les colonnes."
+                self,
+                tr("csv_options_title"),
+                tr("missing_csv_module_message"),
             )
             return
 

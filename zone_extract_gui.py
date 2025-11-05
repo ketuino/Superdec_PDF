@@ -8,12 +8,14 @@ import subprocess
 import tempfile
 from ocr_path import resolve_tesseract_path
 
+from i18n import tr
+
 
 
 class ZoneSelectorDialog(QtWidgets.QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("📐 Sélectionner une zone dans le PDF")
+        self.setWindowTitle(tr("zone_selector_title"))
         self.setMinimumSize(800, 1000)
         self.rect = None
         self.page = None
@@ -28,16 +30,16 @@ class ZoneSelectorDialog(QtWidgets.QDialog):
         self.view.setTransformationAnchor(QtWidgets.QGraphicsView.AnchorUnderMouse)
 
         # Bouton charger
-        btn_load = QtWidgets.QPushButton("📂 Ouvrir un PDF…")
-        btn_load.clicked.connect(self.load_pdf)
+        self.btn_load = QtWidgets.QPushButton(tr("open_pdf_button"))
+        self.btn_load.clicked.connect(self.load_pdf)
 
         # Label texte extrait
-        self.extracted_label = QtWidgets.QLabel("Texte extrait : ")
+        self.extracted_label = QtWidgets.QLabel(tr("extracted_text_label"))
         self.extracted_label.setWordWrap(True)
 
         # Boutons Valider / Annuler
-        self.btn_validate = QtWidgets.QPushButton("✅ Valider")
-        self.btn_cancel = QtWidgets.QPushButton("❌ Annuler")
+        self.btn_validate = QtWidgets.QPushButton(tr("validate_button"))
+        self.btn_cancel = QtWidgets.QPushButton(tr("cancel_button"))
         self.btn_validate.setEnabled(False)
         self.btn_validate.clicked.connect(self.accept)
         self.btn_cancel.clicked.connect(self.reject)
@@ -48,7 +50,7 @@ class ZoneSelectorDialog(QtWidgets.QDialog):
         btn_box.addWidget(self.btn_cancel)
 
         layout = QtWidgets.QVBoxLayout(self)
-        layout.addWidget(btn_load)
+        layout.addWidget(self.btn_load)
         layout.addWidget(self.view, stretch=1)
         layout.addWidget(self.extracted_label)
         layout.addLayout(btn_box)
@@ -57,9 +59,10 @@ class ZoneSelectorDialog(QtWidgets.QDialog):
         self.rubber_band = QtWidgets.QRubberBand(QtWidgets.QRubberBand.Rectangle, self.view.viewport())
         self.page_pixmap_item = None
         self.pdf_path = None
+        self.retranslate_ui()
 
     def load_pdf(self):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Sélectionner un PDF", filter="PDF (*.pdf)")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, tr("select_pdf_dialog"), filter="PDF (*.pdf)")
         if not path:
             return
 
@@ -122,11 +125,18 @@ class ZoneSelectorDialog(QtWidgets.QDialog):
         )
         text = self.page.get_textbox(bbox).strip()
         if not text:
-            text = "(aucun texte détecté)"
-        self.extracted_label.setText(f"<b>Texte extrait :</b> {text}")
+            text = tr("no_text_detected")
+        self.extracted_label.setText(tr("extracted_text_html", text=text))
 
     def get_coords(self):
         return self.rect
+
+    def retranslate_ui(self):
+        self.setWindowTitle(tr("zone_selector_title"))
+        self.btn_load.setText(tr("open_pdf_button"))
+        self.btn_validate.setText(tr("validate_button"))
+        self.btn_cancel.setText(tr("cancel_button"))
+        self.extracted_label.setText(tr("extracted_text_label"))
 
 
 # -------------------------------------------------------

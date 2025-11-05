@@ -3,6 +3,8 @@ from PyQt5 import QtWidgets, QtCore
 import re
 from zone_extract_gui import ZoneSelectorDialog, extract_text_from_zone
 
+from i18n import tr
+
 
 class ZoneExtractWidget(QtWidgets.QWidget):
     zones_changed = QtCore.pyqtSignal()
@@ -18,11 +20,11 @@ class ZoneExtractWidget(QtWidgets.QWidget):
     def _style_ocr_button(self, btn: QtWidgets.QToolButton):
         """Met à jour l'icône/tooltip selon l'état du toggle OCR."""
         if btn.isChecked():
-            btn.setText("🟧 OCR ON")
-            btn.setToolTip("OCR Tesseract activé pour cette zone")
+            btn.setText(tr("ocr_on"))
+            btn.setToolTip(tr("ocr_on_tooltip"))
         else:
-            btn.setText("🟩 OCR OFF")
-            btn.setToolTip("Extraction texte PDF (sans OCR) pour cette zone")
+            btn.setText(tr("ocr_off"))
+            btn.setToolTip(tr("ocr_off_tooltip"))
 
     # --- API UI ---
 
@@ -32,26 +34,26 @@ class ZoneExtractWidget(QtWidgets.QWidget):
 
         row = QtWidgets.QHBoxLayout()
 
-        name_edit = QtWidgets.QLineEdit("NomZone", self)
+        name_edit = QtWidgets.QLineEdit(tr("default_zone_name"), self)
         # name_edit.setFixedWidth(120)
         name_edit.textChanged.connect(self.zones_changed.emit)
         row.addWidget(name_edit)
 
         coord_edit = QtWidgets.QLineEdit("X1=0,Y1=0,X2=100,Y2=100", self)
-        coord_edit.setPlaceholderText("X1=..,Y1=..,X2=..,Y2=..")
+        coord_edit.setPlaceholderText(tr("coords_placeholder"))
         # coord_edit.setFixedWidth(150)
         coord_edit.textChanged.connect(self.zones_changed.emit)
         row.addWidget(coord_edit)
 
         pattern_edit = QtWidgets.QLineEdit("", self)
-        pattern_edit.setPlaceholderText("Regex (optionnel)")
+        pattern_edit.setPlaceholderText(tr("pattern_placeholder"))
         # pattern_edit.setFixedWidth(150)
         pattern_edit.textChanged.connect(self.zones_changed.emit)
         row.addWidget(pattern_edit)
 
         newline_edit = QtWidgets.QLineEdit("", self)
-        newline_edit.setPlaceholderText("Rempl. retour chariot")
-        newline_edit.setToolTip("Caractère(s) à utiliser à la place des retours ligne pour cette zone")
+        newline_edit.setPlaceholderText(tr("newline_placeholder"))
+        newline_edit.setToolTip(tr("newline_tooltip"))
         # newline_edit.setFixedWidth(80)
         newline_edit.textChanged.connect(self.zones_changed.emit)
         row.addWidget(newline_edit)
@@ -67,40 +69,40 @@ class ZoneExtractWidget(QtWidgets.QWidget):
 
         # Langue OCR (ex: 'fra', 'eng', 'deu', 'spa', 'fra+eng', ...)
         lang_edit = QtWidgets.QLineEdit("fra", self)
-        lang_edit.setPlaceholderText("lang OCR (ex: fra)")
+        lang_edit.setPlaceholderText(tr("lang_placeholder"))
         lang_edit.setFixedWidth(45)
         lang_edit.textChanged.connect(self.zones_changed.emit)
         row.addWidget(lang_edit)
 
         btn_add = QtWidgets.QToolButton(self)
         btn_add.setText("➕")
-        btn_add.setToolTip("Ajouter une zone")
+        btn_add.setToolTip(tr("add_zone_tooltip"))
         btn_add.clicked.connect(self.add_zone)
         row.addWidget(btn_add)
 
         btn_del = QtWidgets.QToolButton(self)
         btn_del.setText("➖")
-        btn_del.setToolTip("Supprimer cette zone")
+        btn_del.setToolTip(tr("remove_zone_tooltip"))
         btn_del.setEnabled(len(self.zones) > 0)
         btn_del.clicked.connect(lambda _, w=container: self.remove_zone(w))
         row.addWidget(btn_del)
 
         btn_pick = QtWidgets.QToolButton(self)
         btn_pick.setText("🖌️")
-        btn_pick.setToolTip("Sélectionner la zone dans un PDF")
+        btn_pick.setToolTip(tr("pick_zone_tooltip"))
         btn_pick.clicked.connect(lambda _, ce=coord_edit: self.pick_coords(ce))
         row.addWidget(btn_pick)
 
         btn_test = QtWidgets.QToolButton(self)
         btn_test.setText("🧪")
-        btn_test.setToolTip("Tester cette zone sur un PDF")
+        btn_test.setToolTip(tr("test_zone_tooltip"))
         row.addWidget(btn_test)
 
         vbox.addLayout(row)
 
         # Label résultat (sous la zone)
         result_label = QtWidgets.QLabel("")
-        result_label.setStyleSheet("color: red; font-size: 10pt;")
+        result_label.setStyleSheet(tr("regex_test_result_style_error"))
         result_label.setWordWrap(True)
         vbox.addWidget(result_label)
 
@@ -135,6 +137,29 @@ class ZoneExtractWidget(QtWidgets.QWidget):
             )
         )
         self.zones_changed.emit()
+
+    def retranslate_ui(self):
+        for zone in self.zones:
+            name_edit, coord_edit, pattern_edit, newline_edit, _, _, ocr_btn, lang_edit = zone
+            if not name_edit.text().strip():
+                name_edit.setText(tr("default_zone_name"))
+            coord_edit.setPlaceholderText(tr("coords_placeholder"))
+            pattern_edit.setPlaceholderText(tr("pattern_placeholder"))
+            newline_edit.setPlaceholderText(tr("newline_placeholder"))
+            newline_edit.setToolTip(tr("newline_tooltip"))
+            lang_edit.setPlaceholderText(tr("lang_placeholder"))
+            self._style_ocr_button(ocr_btn)
+            # Boutons add/del/test are children of the same row; update tooltips
+            for btn in zone[4].findChildren(QtWidgets.QToolButton):
+                text = btn.text()
+                if text == "➕":
+                    btn.setToolTip(tr("add_zone_tooltip"))
+                elif text == "➖":
+                    btn.setToolTip(tr("remove_zone_tooltip"))
+                elif text == "🖌️":
+                    btn.setToolTip(tr("pick_zone_tooltip"))
+                elif text == "🧪":
+                    btn.setToolTip(tr("test_zone_tooltip"))
 
     def remove_zone(self, widget):
         for i, (_, _, _, _, cont, _, _, _) in enumerate(self.zones):
@@ -213,7 +238,7 @@ class ZoneExtractWidget(QtWidgets.QWidget):
     ):
         """Test une extraction de zone + regex (avec OCR optionnel) sur un PDF et affiche le résultat."""
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "Choisir un PDF pour tester la zone", filter="PDF (*.pdf)"
+            self, tr("zone_test_dialog_title"), filter="PDF (*.pdf)"
         )
         if not path:
             return
@@ -239,12 +264,12 @@ class ZoneExtractWidget(QtWidgets.QWidget):
             val = self._apply_newline_replacement(val, replacement)
 
             if val.strip():
-                result_label.setText(f"✅ {zone_name} = {val.strip()}")
-                result_label.setStyleSheet("color: green; font-size: 10pt;")
+                result_label.setText(tr("regex_success", name=zone_name, value=val.strip()))
+                result_label.setStyleSheet(tr("regex_test_result_style_ok"))
             else:
-                result_label.setText("⚠️ Aucun match")
-                result_label.setStyleSheet("color: red; font-size: 10pt;")
+                result_label.setText(tr("regex_no_match"))
+                result_label.setStyleSheet(tr("regex_test_result_style_error"))
 
         except Exception as e:
-            result_label.setText(f"❌ Erreur : {e}")
-            result_label.setStyleSheet("color: red; font-size: 10pt;")
+            result_label.setText(tr("regex_error", error=e))
+            result_label.setStyleSheet(tr("regex_test_result_style_error"))

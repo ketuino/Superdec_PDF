@@ -5,6 +5,12 @@ import json
 from typing import List
 from PyQt5 import QtWidgets
 
+from i18n import (
+    action_code_from_label,
+    get_action_label,
+    tr,
+)
+
 
 class Rule:
     """
@@ -17,13 +23,26 @@ class Rule:
       - une action (découper avant, découper après, renommer seulement)
     """
 
-    def __init__(self, name: str, patterns_and: List[str], patterns_or: List[str],
-                 patterns_not: List[str], action: str):
+    def __init__(
+        self,
+        name: str,
+        patterns_and: List[str],
+        patterns_or: List[str],
+        patterns_not: List[str],
+        action: str,
+    ):
         self.name = name
         self.patterns_and = patterns_and
         self.patterns_or = patterns_or
         self.patterns_not = patterns_not
-        self.action = action
+        self.action = self._normalize_action(action)
+
+    @staticmethod
+    def _normalize_action(action: str) -> str:
+        code = action_code_from_label(action)
+        if code not in ("split_before", "split_after", "rename_only"):
+            return "split_before"
+        return code
 
     def to_dict(self):
         """Convertit la règle en dictionnaire (pour export JSON)."""
@@ -43,7 +62,7 @@ class Rule:
             d.get("patterns_and", []),
             d.get("patterns_or", []),
             d.get("patterns_not", []),
-            d.get("action", "Découper AVANT"),
+            d.get("action", "split_before"),
         )
 
 
@@ -97,11 +116,11 @@ class RuleManager:
 
             # Action normalisée pour PDFSplitterRenamer
             act = None
-            if rule.action == "Découper AVANT":
+            if rule.action == "split_before":
                 act = "split_before"
-            elif rule.action == "Découper APRÈS":
+            elif rule.action == "split_after":
                 act = "split_after"
-            elif rule.action == "Renommer SEULEMENT":
+            elif rule.action == "rename_only":
                 act = "rename_only"
 
             if act:
@@ -121,10 +140,11 @@ class RulesDialog(QtWidgets.QDialog):
 
     def __init__(self, rule_manager: RuleManager, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("🛠 Gestion des règles de découpe / renommage")
+        self.setWindowTitle(tr("rules_dialog_title"))
         self.rm = rule_manager
         self.init_ui()
         self.load_rules_into_list()
+        self.retranslate_ui()
 
     def init_ui(self):
         self.resize(830, 540)
@@ -133,79 +153,49 @@ class RulesDialog(QtWidgets.QDialog):
         # Liste des règles existantes
         self.list_widget = QtWidgets.QListWidget()
         self.list_widget.currentRowChanged.connect(self.on_rule_selected)
-        self.list_widget.setToolTip(
-            "📋 Liste des règles disponibles.\n"
-            "Cliquez sur une règle pour voir ou modifier ses détails."
-        )
         layout.addWidget(self.list_widget, 1)
 
         # Formulaire de la règle sélectionnée
         form_layout = QtWidgets.QFormLayout()
 
         self.name_edit = QtWidgets.QLineEdit()
-        self.name_edit.setPlaceholderText("Exemple : Séparer les factures")
-        self.name_edit.setToolTip(
-            "Donnez un nom clair et explicite à votre règle.\n"
-            "Exemple : 'Découpe Factures EDF'."
-        )
 
         self.action_combo = QtWidgets.QComboBox()
-        self.action_combo.addItems(["Découper AVANT", "Découper APRÈS", "Renommer SEULEMENT"])
-        self.action_combo.setToolTip(
-            "Choisissez l’action à appliquer lorsque la règle correspond :\n"
-            "- Découper AVANT : coupe avant la page trouvée\n"
-            "- Découper APRÈS : coupe après la page trouvée\n"
-            "- Renommer SEULEMENT : ne coupe pas, mais force un renommage du segment"
-        )
+        for code in ("split_before", "split_after", "rename_only"):
+            self.action_combo.addItem(get_action_label(code), code)
 
         self.and_edit = QtWidgets.QPlainTextEdit()
-        self.and_edit.setPlaceholderText(
-            "Motifs obligatoires (un par ligne).\n"
-            "Tous doivent être présents pour que la règle s’applique.\n"
-            "Exemple texte simple : FACTURE\n"
-            "Exemple regex : ^FACTURE\\s+\\d{4}$"
-        )
 
         self.or_edit = QtWidgets.QPlainTextEdit()
-        self.or_edit.setPlaceholderText(
-            "Motifs alternatifs (un par ligne).\n"
-            "Il suffit qu’un seul soit présent pour que la règle s’applique.\n"
-            "Exemple texte simple : BON DE LIVRAISON\n"
-            "Exemple regex : BL-\\d{5}"
-        )
 
         self.not_edit = QtWidgets.QPlainTextEdit()
-        self.not_edit.setPlaceholderText(
-            "Motifs exclus (un par ligne).\n"
-            "Si un est trouvé, la règle NE s’applique PAS.\n"
-            "Exemple texte simple : DUPLICATA\n"
-            "Exemple regex : \\bCOPIE\\b"
-        )
+        self.and_label = QtWidgets.QLabel()
+        self.or_label = QtWidgets.QLabel()
+        self.not_label = QtWidgets.QLabel()
+        self.name_label = QtWidgets.QLabel()
+        self.action_label = QtWidgets.QLabel()
 
-        form_layout.addRow("📝 Nom de la règle :", self.name_edit)
-        form_layout.addRow("⚙️ Action :", self.action_combo)
-        form_layout.addRow(QtWidgets.QLabel("✅ Motifs AND (tous requis) :"))
+        form_layout.addRow(self.name_label, self.name_edit)
+        form_layout.addRow(self.action_label, self.action_combo)
+        form_layout.addRow(self.and_label)
         form_layout.addRow(self.and_edit)
-        form_layout.addRow(QtWidgets.QLabel("🔀 Motifs OR (au moins un requis) :"))
+        form_layout.addRow(self.or_label)
         form_layout.addRow(self.or_edit)
-        form_layout.addRow(QtWidgets.QLabel("🚫 Motifs NOT (à exclure) :"))
+        form_layout.addRow(self.not_label)
         form_layout.addRow(self.not_edit)
 
         # Boutons
         btn_layout = QtWidgets.QHBoxLayout()
-        self.add_btn = QtWidgets.QPushButton("➕ Ajouter")
-        self.add_btn.setToolTip("Ajoute une nouvelle règle avec les paramètres définis ci-dessus.")
+        self.add_btn = QtWidgets.QPushButton()
         self.add_btn.clicked.connect(self.on_add)
 
-        self.delete_btn = QtWidgets.QPushButton("🗑️ Supprimer")
-        self.delete_btn.setToolTip("Supprime la règle sélectionnée.")
+        self.delete_btn = QtWidgets.QPushButton()
         self.delete_btn.clicked.connect(self.on_delete)
 
-        self.save_btn = QtWidgets.QPushButton("💾 Enregistrer")
-        self.save_btn.setToolTip("Enregistre les modifications apportées à la règle sélectionnée.")
+        self.save_btn = QtWidgets.QPushButton()
         self.save_btn.clicked.connect(self.on_save)
 
-        self.close_btn = QtWidgets.QPushButton("❌ Fermer")
+        self.close_btn = QtWidgets.QPushButton()
         self.close_btn.clicked.connect(self.accept)
 
         for btn in (self.add_btn, self.delete_btn, self.save_btn, self.close_btn):
@@ -227,7 +217,9 @@ class RulesDialog(QtWidgets.QDialog):
             return
         rule = self.rm.rules[index]
         self.name_edit.setText(rule.name)
-        self.action_combo.setCurrentText(rule.action)
+        idx = self.action_combo.findData(rule.action)
+        if idx >= 0:
+            self.action_combo.setCurrentIndex(idx)
         self.and_edit.setPlainText("\n".join(rule.patterns_and))
         self.or_edit.setPlainText("\n".join(rule.patterns_or))
         self.not_edit.setPlainText("\n".join(rule.patterns_not))
@@ -243,13 +235,15 @@ class RulesDialog(QtWidgets.QDialog):
         name = self.name_edit.text().strip()
         if not name:
             QtWidgets.QMessageBox.warning(
-                self, "Validation", "⚠️ Le nom de la règle est obligatoire."
+                self,
+                tr("rules_validation_title"),
+                tr("rules_name_required"),
             )
             return
         patterns_and = [l.strip() for l in self.and_edit.toPlainText().splitlines() if l.strip()]
         patterns_or = [l.strip() for l in self.or_edit.toPlainText().splitlines() if l.strip()]
         patterns_not = [l.strip() for l in self.not_edit.toPlainText().splitlines() if l.strip()]
-        action = self.action_combo.currentText()
+        action = self.action_combo.currentData()
         new_rule = Rule(name, patterns_and, patterns_or, patterns_not, action)
         self.rm.rules.append(new_rule)
         self.load_rules_into_list()
@@ -265,16 +259,48 @@ class RulesDialog(QtWidgets.QDialog):
     def on_save(self):
         idx = self.list_widget.currentRow()
         if idx < 0 or idx >= len(self.rm.rules):
-            QtWidgets.QMessageBox.warning(self, "Erreur", "Aucune règle sélectionnée.")
+            QtWidgets.QMessageBox.warning(
+                self,
+                tr("error_title"),
+                tr("rules_none_selected"),
+            )
             return
         name = self.name_edit.text().strip()
         if not name:
-            QtWidgets.QMessageBox.warning(self, "Validation", "⚠️ Le nom de la règle est obligatoire.")
+            QtWidgets.QMessageBox.warning(
+                self,
+                tr("rules_validation_title"),
+                tr("rules_name_required"),
+            )
             return
         patterns_and = [l.strip() for l in self.and_edit.toPlainText().splitlines() if l.strip()]
         patterns_or = [l.strip() for l in self.or_edit.toPlainText().splitlines() if l.strip()]
         patterns_not = [l.strip() for l in self.not_edit.toPlainText().splitlines() if l.strip()]
-        action = self.action_combo.currentText()
+        action = self.action_combo.currentData()
         self.rm.rules[idx] = Rule(name, patterns_and, patterns_or, patterns_not, action)
         self.load_rules_into_list()
         self.list_widget.setCurrentRow(idx)
+
+    def retranslate_ui(self):
+        self.setWindowTitle(tr("rules_dialog_title"))
+        self.list_widget.setToolTip(tr("rules_list_tooltip"))
+        self.name_edit.setPlaceholderText(tr("rule_name_placeholder"))
+        self.name_edit.setToolTip(tr("rule_name_tooltip"))
+        self.action_combo.setToolTip(tr("rule_action_tooltip"))
+        self.and_edit.setPlaceholderText(tr("rule_and_placeholder"))
+        self.or_edit.setPlaceholderText(tr("rule_or_placeholder"))
+        self.not_edit.setPlaceholderText(tr("rule_not_placeholder"))
+        self.name_label.setText(tr("rule_name_label"))
+        self.action_label.setText(tr("rule_action_label"))
+        self.and_label.setText(tr("rule_and_label"))
+        self.or_label.setText(tr("rule_or_label"))
+        self.not_label.setText(tr("rule_not_label"))
+        self.add_btn.setText(tr("rules_add_button"))
+        self.add_btn.setToolTip(tr("rules_add_tooltip"))
+        self.delete_btn.setText(tr("rules_delete_button"))
+        self.delete_btn.setToolTip(tr("rules_delete_tooltip"))
+        self.save_btn.setText(tr("rules_save_button"))
+        self.save_btn.setToolTip(tr("rules_save_tooltip"))
+        self.close_btn.setText(tr("rules_close_button"))
+        for index, code in enumerate(("split_before", "split_after", "rename_only")):
+            self.action_combo.setItemText(index, get_action_label(code))
